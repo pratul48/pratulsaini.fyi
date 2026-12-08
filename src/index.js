@@ -104,8 +104,19 @@ async function nowPlaying(token) {
 }
 
 async function recentlyPlayed(token) {
-  const data = await spotifyGet('/me/player/recently-played?limit=6', token);
-  return (data?.items || []).map((i) => ({ ...track(i.track), playedAt: i.played_at }));
+  // Ask for more plays than we show, then keep each song once (its most recent play).
+  const data = await spotifyGet('/me/player/recently-played?limit=30', token);
+  const seen = new Set();
+  const out = [];
+  for (const i of data?.items || []) {
+    const t = track(i.track);
+    const key = t.id || `${t.name}|${t.artists}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...t, playedAt: i.played_at });
+    if (out.length === 6) break;
+  }
+  return out;
 }
 
 async function topItems(token, type) {
