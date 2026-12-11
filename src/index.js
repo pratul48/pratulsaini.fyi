@@ -24,6 +24,13 @@ const SCOPES = [
 const API = 'https://api.spotify.com/v1';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const PLAYLIST_NAME = 'Suggested Songs';
+
+// Artists that never show on the site (now playing, recently played, top tracks, top artists).
+// Names are matched without caring about capital letters. Add more like: ['bali', 'another artist']
+const HIDDEN_ARTISTS = ['bali'];
+const hiddenSet = new Set(HIDDEN_ARTISTS.map((n) => n.trim().toLowerCase()));
+const isHiddenArtist = (name) => hiddenSet.has(String(name || '').trim().toLowerCase());
+const hasHiddenArtist = (t) => (t?.artists || []).some((a) => isHiddenArtist(a?.name));
 const SITE_ORIGINS = ['https://pratulsaini.fyi', 'https://www.pratulsaini.fyi'];
 
 // How long each piece of data is cached, in seconds. Short for "now playing" so the page feels live.
@@ -94,6 +101,7 @@ async function listening(env, ctx) {
 async function nowPlaying(token) {
   const data = await spotifyGet('/me/player/currently-playing', token);
   if (!data || !data.item || data.currently_playing_type !== 'track') return null;
+  if (hasHiddenArtist(data.item)) return null; // treat hidden artists as not playing
   return {
     ...track(data.item),
     isPlaying: Boolean(data.is_playing),
@@ -109,6 +117,7 @@ async function recentlyPlayed(token) {
   const seen = new Set();
   const out = [];
   for (const i of data?.items || []) {
+    if (hasHiddenArtist(i.track)) continue;
     const t = track(i.track);
     const key = t.id || `${t.name}|${t.artists}`.toLowerCase();
     if (seen.has(key)) continue;
@@ -123,8 +132,10 @@ async function topItems(token, type) {
   // Try the last 4 weeks first. If Spotify has nothing yet, fall back to ~6 months, then all time.
   let items = [];
   for (const range of ['short_term', 'medium_term', 'long_term']) {
-    const data = await spotifyGet(`/me/top/${type}?limit=5&time_range=${range}`, token);
-    items = data?.items || [];
+    const data = await spotifyGet(`/me/top/${type}?limit=20&time_range=${range}`, token);
+    items = (data?.items || [])
+      .filter((x) => (type === 'tracks' ? !hasHiddenArtist(x) : !isHiddenArtist(x?.name)))
+      .slice(0, 5);
     if (items.length) break;
   }
   if (type === 'tracks') return items.map(track);
